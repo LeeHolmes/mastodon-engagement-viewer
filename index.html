@@ -1,0 +1,1161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Mastodon Engagement Viewer 🔥</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+    background: #1a1a2e;
+    color: #e0e0e0;
+    min-height: 100vh;
+    overflow-x: hidden;
+    transition: background 2s;
+  }
+
+  #input-screen {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-height: 100vh;
+    gap: 20px;
+    padding: 20px;
+  }
+
+  #input-screen h1 {
+    font-size: 2.5rem;
+    background: linear-gradient(135deg, #6364ff, #563acc);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  #input-screen p { color: #888; font-size: 1.1rem; }
+
+  #post-url {
+    width: min(600px, 90vw);
+    padding: 14px 20px;
+    border-radius: 12px;
+    border: 2px solid #333;
+    background: #16213e;
+    color: #fff;
+    font-size: 1rem;
+    outline: none;
+    transition: border-color .3s;
+  }
+  #post-url:focus { border-color: #6364ff; }
+
+  #go-btn {
+    padding: 14px 48px;
+    border-radius: 12px;
+    border: none;
+    background: linear-gradient(135deg, #6364ff, #563acc);
+    color: #fff;
+    font-size: 1.1rem;
+    cursor: pointer;
+    font-weight: 700;
+    transition: transform .2s, box-shadow .2s;
+  }
+  #go-btn:hover { transform: scale(1.05); box-shadow: 0 0 20px rgba(99,100,255,.5); }
+
+  /* ── Main viewer ── */
+  #viewer {
+    display: none;
+    flex-direction: column;
+    align-items: center;
+    padding: 30px 20px 120px;
+    position: relative;
+  }
+
+  /* Post embed container */
+  #post-container {
+    position: relative;
+    width: min(600px, 92vw);
+    background: #16213e;
+    border-radius: 16px;
+    padding: 24px;
+    margin-top: 20px;
+    border: 2px solid #333;
+    transition: border-color 1s, box-shadow 1s, transform .5s;
+    z-index: 10;
+  }
+
+  /* ── Custom post card ── */
+  .post-card { color: #e0e0e0; }
+  .post-card-header { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
+  .post-card-avatar { width: 48px; height: 48px; border-radius: 50%; object-fit: cover; }
+  .post-card-name { font-weight: 700; font-size: 1rem; line-height: 1.3; }
+  .post-card-handle { font-size: .85rem; color: #888; }
+  .post-card-content { font-size: 1.05rem; line-height: 1.6; word-break: break-word; }
+  .post-card-content p { margin-bottom: 8px; }
+  .post-card-content a { color: #6364ff; text-decoration: none; }
+  .post-card-content a:hover { text-decoration: underline; }
+  .post-card-media { display: grid; gap: 6px; margin-top: 12px; border-radius: 10px; overflow: hidden; }
+  .post-card-media.media-1 { grid-template-columns: 1fr; }
+  .post-card-media.media-2 { grid-template-columns: 1fr 1fr; }
+  .post-card-media.media-3,
+  .post-card-media.media-4 { grid-template-columns: 1fr 1fr; }
+  .post-card-media img, .post-card-media video { width: 100%; height: auto; max-height: 300px; object-fit: cover; display: block; border-radius: 6px; }
+  .post-card-time { font-size: .8rem; color: #666; margin-top: 14px; }
+  .post-card-loading { text-align: center; padding: 30px; color: #888; }
+
+  /* ── Stats bar ── */
+  #stats {
+    display: flex;
+    gap: 32px;
+    margin-top: 24px;
+    flex-wrap: wrap;
+    justify-content: center;
+    z-index: 10;
+  }
+  .stat {
+    text-align: center;
+    transition: transform .3s;
+  }
+  .stat-value {
+    font-size: 2rem;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    transition: font-size .5s, color .5s;
+  }
+  .stat-label { font-size: .85rem; color: #888; margin-top: 2px; }
+
+  .stat-likes .stat-value { color: #ff6b6b; }
+  .stat-boosts .stat-value { color: #51cf66; }
+  .stat-replies .stat-value { color: #339af0; }
+  .stat-quotes .stat-value { color: #ffd43b; }
+
+  /* ── Viewers counter ── */
+  #viewers-bar {
+    margin-top: 16px;
+    font-size: .95rem;
+    color: #aaa;
+    opacity: 0;
+    transition: opacity .5s;
+    z-index: 10;
+  }
+  #viewers-bar span { color: #ff6b6b; font-weight: 700; }
+
+  /* ── Toast notifications ── */
+  #toast-container {
+    position: fixed;
+    top: 12px;
+    right: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    z-index: 1000;
+    max-height: 100vh;
+    overflow: hidden;
+    pointer-events: none;
+  }
+  .toast {
+    background: #16213e;
+    border: 1px solid #333;
+    border-radius: 10px;
+    padding: 10px 16px;
+    font-size: .85rem;
+    color: #e0e0e0;
+    animation: slideIn .3s ease-out, fadeOut .5s 3s forwards;
+    white-space: nowrap;
+    box-shadow: 0 4px 20px rgba(0,0,0,.4);
+  }
+  @keyframes slideIn { from { transform: translateX(120%); opacity:0; } to { transform: translateX(0); opacity:1; } }
+  @keyframes fadeOut { to { opacity:0; transform: translateX(40px); } }
+
+  /* ── Floating emoji ── */
+  .floating-emoji {
+    position: fixed;
+    font-size: 2rem;
+    pointer-events: none;
+    z-index: 900;
+    animation: floatUp var(--dur, 3s) ease-out forwards;
+  }
+  @keyframes floatUp {
+    0% { opacity: 1; transform: translateY(0) scale(1) rotate(0deg); }
+    100% { opacity: 0; transform: translateY(-400px) scale(1.5) rotate(var(--rot, 20deg)); }
+  }
+
+  /* ── Trending banner ── */
+  #trending-banner {
+    position: fixed;
+    top: 0; left: 0; right: 0;
+    background: linear-gradient(90deg, #ff6b6b, #ffd43b, #51cf66, #339af0, #6364ff);
+    color: #fff;
+    text-align: center;
+    font-weight: 900;
+    font-size: 1.1rem;
+    padding: 8px;
+    z-index: 800;
+    transform: translateY(-100%);
+    transition: transform .5s;
+    text-shadow: 1px 1px 4px rgba(0,0,0,.5);
+  }
+  #trending-banner.show { transform: translateY(0); }
+
+  /* ── Achievement popup ── */
+  #achievement {
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%) scale(0);
+    background: radial-gradient(circle, #1a1a2e, #0f0f23);
+    border: 3px solid #ffd43b;
+    border-radius: 20px;
+    padding: 30px 50px;
+    z-index: 2000;
+    text-align: center;
+    transition: transform .4s cubic-bezier(.34,1.56,.64,1);
+    box-shadow: 0 0 60px rgba(255,212,59,.4);
+  }
+  #achievement.show { transform: translate(-50%, -50%) scale(1); }
+  #achievement h2 { color: #ffd43b; font-size: 1.8rem; }
+  #achievement p { color: #ccc; margin-top: 6px; }
+
+  /* ── Combo counter ── */
+  #combo {
+    position: fixed;
+    bottom: 20px;
+    left: 20px;
+    font-size: 3rem;
+    font-weight: 900;
+    color: #ff6b6b;
+    z-index: 800;
+    opacity: 0;
+    transition: opacity .5s, font-size .3s, color .3s;
+    text-shadow: 0 0 20px rgba(255,107,107,.6);
+    font-family: 'Impact', sans-serif;
+  }
+
+  /* ── Breaking news ticker ── */
+  #ticker {
+    position: fixed;
+    bottom: 0; left: 0; right: 0;
+    background: #cc0000;
+    color: #fff;
+    font-weight: 700;
+    font-size: 1rem;
+    padding: 6px 0;
+    z-index: 800;
+    transform: translateY(100%);
+    transition: transform .5s;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+  #ticker.show { transform: translateY(0); }
+  #ticker-text {
+    display: inline-block;
+    animation: scroll-ticker 20s linear infinite;
+  }
+  @keyframes scroll-ticker {
+    0% { transform: translateX(100vw); }
+    100% { transform: translateX(-200%); }
+  }
+
+  /* ── Speed lines ── */
+  #speed-lines {
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    pointer-events: none;
+    z-index: 5;
+    opacity: 0;
+    transition: opacity 1s;
+    background: repeating-conic-gradient(
+      rgba(255,255,255,.03) 0deg, transparent 1deg, transparent 10deg
+    );
+    animation: spinLines 2s linear infinite;
+  }
+  @keyframes spinLines { to { transform: rotate(360deg); } }
+
+  /* ── Screen flash ── */
+  #flash {
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background: #fff;
+    pointer-events: none;
+    z-index: 3000;
+    opacity: 0;
+    transition: opacity .1s;
+  }
+
+  /* ── Confetti canvas ── */
+  #confetti-canvas {
+    position: fixed;
+    top: 0; left: 0;
+    width: 100vw;
+    height: 100vh;
+    pointer-events: none;
+    z-index: 1500;
+  }
+
+  /* ── Particle canvas ── */
+  #particle-canvas {
+    position: fixed;
+    top: 0; left: 0;
+    width: 100vw;
+    height: 100vh;
+    pointer-events: none;
+    z-index: 4;
+  }
+
+  /* ── Fireworks canvas ── */
+  #fireworks-canvas {
+    position: fixed;
+    top: 0; left: 0;
+    width: 100vw;
+    height: 100vh;
+    pointer-events: none;
+    z-index: 1400;
+  }
+
+  /* ── Badges ── */
+  #badges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 12px;
+    justify-content: center;
+    z-index: 10;
+  }
+  .badge {
+    padding: 4px 12px;
+    border-radius: 20px;
+    font-size: .75rem;
+    font-weight: 700;
+    animation: badgePop .4s cubic-bezier(.34,1.56,.64,1);
+  }
+  @keyframes badgePop { from { transform: scale(0); } to { transform: scale(1); } }
+
+  /* ── Viral stamp ── */
+  #viral-stamp {
+    position: fixed;
+    top: 50%; left: 50%;
+    transform: translate(-50%, -50%) scale(0) rotate(-15deg);
+    font-size: 6rem;
+    font-weight: 900;
+    color: #ff6b6b;
+    text-shadow: 0 0 40px rgba(255,107,107,.8);
+    z-index: 2500;
+    opacity: 0;
+    pointer-events: none;
+    font-family: 'Impact', sans-serif;
+    letter-spacing: 8px;
+    border: 8px solid #ff6b6b;
+    padding: 10px 40px;
+    border-radius: 12px;
+  }
+
+  /* ── Crown ── */
+  #crown {
+    position: absolute;
+    top: -50px;
+    left: 50%;
+    transform: translateX(-50%) scale(0);
+    font-size: 3.5rem;
+    z-index: 100;
+    transition: transform .5s cubic-bezier(.34,1.56,.64,1);
+    filter: drop-shadow(0 0 15px rgba(255,212,59,.8));
+  }
+
+  /* ── Rainbow border anim ── */
+  @keyframes rainbowBorder {
+    0% { border-color: #ff6b6b; box-shadow: 0 0 30px rgba(255,107,107,.5); }
+    16% { border-color: #ffd43b; box-shadow: 0 0 30px rgba(255,212,59,.5); }
+    33% { border-color: #51cf66; box-shadow: 0 0 30px rgba(81,207,102,.5); }
+    50% { border-color: #339af0; box-shadow: 0 0 30px rgba(51,154,240,.5); }
+    66% { border-color: #6364ff; box-shadow: 0 0 30px rgba(99,100,255,.5); }
+    83% { border-color: #e599f7; box-shadow: 0 0 30px rgba(229,153,247,.5); }
+    100% { border-color: #ff6b6b; box-shadow: 0 0 30px rgba(255,107,107,.5); }
+  }
+
+  /* ── Shake ── */
+  @keyframes shake {
+    0%,100% { transform: translateX(0); }
+    10% { transform: translateX(-4px) rotate(-0.5deg); }
+    30% { transform: translateX(4px) rotate(0.5deg); }
+    50% { transform: translateX(-6px) rotate(-1deg); }
+    70% { transform: translateX(6px) rotate(1deg); }
+    90% { transform: translateX(-2px); }
+  }
+
+  /* ── Intense shake ── */
+  @keyframes intenseShake {
+    0%,100% { transform: translateX(0); }
+    10% { transform: translate(-8px, 2px) rotate(-2deg); }
+    20% { transform: translate(8px, -2px) rotate(2deg); }
+    30% { transform: translate(-10px, 4px) rotate(-3deg); }
+    40% { transform: translate(10px, -4px) rotate(3deg); }
+    50% { transform: translate(-12px, 2px) rotate(-2deg); }
+    60% { transform: translate(12px, -2px) rotate(2deg); }
+    70% { transform: translate(-8px, 4px) rotate(-1deg); }
+    80% { transform: translate(8px, -4px) rotate(1deg); }
+    90% { transform: translate(-4px, 2px) rotate(-0.5deg); }
+  }
+
+  /* ── Glow pulse ── */
+  @keyframes glowPulse {
+    0%,100% { text-shadow: 0 0 10px currentColor; }
+    50% { text-shadow: 0 0 30px currentColor, 0 0 60px currentColor; }
+  }
+
+  /* ── Ascension ── */
+  #ascension-overlay {
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background: radial-gradient(circle, rgba(255,212,59,.0) 0%, rgba(255,212,59,.0) 100%);
+    pointer-events: none;
+    z-index: 3500;
+    transition: background 3s;
+  }
+
+  /* ── Notification badge stack ── */
+  #notif-badge {
+    position: fixed;
+    top: 16px;
+    left: 16px;
+    background: #ff3333;
+    color: #fff;
+    border-radius: 50%;
+    width: 36px;
+    height: 36px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 900;
+    font-size: .9rem;
+    z-index: 800;
+    opacity: 0;
+    transition: opacity .3s, transform .2s;
+    box-shadow: 0 2px 12px rgba(255,51,51,.5);
+  }
+
+  /* ── Hype meter ── */
+  #hype-meter {
+    position: fixed;
+    right: 16px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 30px;
+    height: 300px;
+    background: #16213e;
+    border-radius: 15px;
+    border: 2px solid #333;
+    z-index: 800;
+    opacity: 0;
+    transition: opacity .5s;
+    overflow: hidden;
+  }
+  #hype-fill {
+    position: absolute;
+    bottom: 0;
+    width: 100%;
+    height: 0%;
+    border-radius: 12px;
+    background: linear-gradient(to top, #51cf66, #ffd43b, #ff6b6b);
+    transition: height .5s;
+  }
+  #hype-label {
+    position: absolute;
+    top: -24px;
+    left: 50%;
+    transform: translateX(-50%);
+    font-size: .7rem;
+    color: #888;
+    white-space: nowrap;
+    font-weight: 700;
+  }
+
+  /* ── Sound viz bars ── */
+  #sound-viz {
+    position: fixed;
+    bottom: 40px;
+    right: 16px;
+    display: flex;
+    gap: 3px;
+    align-items: flex-end;
+    height: 60px;
+    z-index: 800;
+    opacity: 0;
+    transition: opacity .5s;
+  }
+  .viz-bar {
+    width: 4px;
+    background: #6364ff;
+    border-radius: 2px;
+    animation: vizBounce .4s ease-in-out infinite alternate;
+  }
+  @keyframes vizBounce {
+    from { height: 8px; }
+    to { height: var(--h, 40px); }
+  }
+
+  /* ── Progress bar (time) ── */
+  #progress {
+    position: fixed;
+    top: 0; left: 0;
+    height: 3px;
+    background: linear-gradient(90deg, #6364ff, #ff6b6b);
+    z-index: 4000;
+    width: 0%;
+    transition: width .5s linear;
+  }
+</style>
+</head>
+<body>
+
+<!-- Input Screen -->
+<div id="input-screen">
+  <h1>🐘 Mastodon Engagement Viewer</h1>
+  <p>Paste a Mastodon post URL to see engagement metrics</p>
+  <input id="post-url" type="url" placeholder="https://mastodon.social/@user/123456789" />
+  <button id="go-btn" onclick="startViewer()">🔥 Let's Go</button>
+</div>
+
+<!-- Viewer -->
+<div id="viewer">
+  <div id="post-container">
+    <div id="crown">👑</div>
+    <div id="post-embed">Loading post...</div>
+  </div>
+
+  <div id="stats">
+    <div class="stat stat-likes">
+      <div class="stat-value" id="likes-count">0</div>
+      <div class="stat-label">❤️ Likes</div>
+    </div>
+    <div class="stat stat-boosts">
+      <div class="stat-value" id="boosts-count">0</div>
+      <div class="stat-label">🔁 Boosts</div>
+    </div>
+    <div class="stat stat-replies">
+      <div class="stat-value" id="replies-count">0</div>
+      <div class="stat-label">💬 Replies</div>
+    </div>
+    <div class="stat stat-quotes">
+      <div class="stat-value" id="quotes-count">0</div>
+      <div class="stat-label">📝 Quotes</div>
+    </div>
+  </div>
+
+  <div id="viewers-bar">👁️ <span id="viewer-count">0</span> people viewing this right now</div>
+  <div id="badges"></div>
+</div>
+
+<!-- Overlays -->
+<div id="trending-banner">🔥 #1 TRENDING ON MASTODON 🔥</div>
+<div id="toast-container"></div>
+<div id="achievement"><h2 id="ach-title"></h2><p id="ach-desc"></p></div>
+<div id="combo"></div>
+<div id="ticker"><span id="ticker-text"></span></div>
+<div id="speed-lines"></div>
+<div id="flash"></div>
+<div id="viral-stamp">V I R A L</div>
+<div id="ascension-overlay"></div>
+<div id="notif-badge">1</div>
+<div id="hype-meter"><div id="hype-label">HYPE</div><div id="hype-fill"></div></div>
+<div id="sound-viz"></div>
+<div id="progress"></div>
+<canvas id="confetti-canvas"></canvas>
+<canvas id="particle-canvas"></canvas>
+<canvas id="fireworks-canvas"></canvas>
+
+<script>
+// ─── Read query parameter ───
+(function prefillFromQuery() {
+  const params = new URLSearchParams(window.location.search);
+  const url = params.get('url') || params.get('post') || params.get('link');
+  if (url) {
+    document.getElementById('post-url').value = url;
+  }
+})();
+
+// ─── State ───
+let elapsed = 0;           // seconds since start
+const DURATION = 60;        // total seconds
+let running = false;
+let intervalId;
+let comboCount = 0;
+let notifCount = 0;
+let likes = 0, boosts = 0, replies = 0, quotes = 0, viewers = 0;
+let achievementsShown = new Set();
+
+// ─── Usernames for toasts ───
+const names = [
+  'alice','bob','charlie','dax','elena','fiona','greg','hana','ivan','juno',
+  'kai','luna','milo','nora','otto','pia','quinn','ravi','suki','teo',
+  'uma','vera','wade','xiomara','yuki','zara','ash','blake','cleo','dani',
+  'ember','fox','gem','hazel','iris','jade','kira','lux','maple','nova',
+  'onyx','pearl','rune','sage','thorn','umbra','vale','wren','xen','yew',
+  'zephyr','cosmo','drift','echo','flare','glow','haze','ink','jinx','knot'
+];
+const instances = [
+  'mastodon.social','hachyderm.io','infosec.exchange','fosstodon.org',
+  'mstdn.social','mas.to','tech.lgbt','universeodon.com','mastodon.world',
+  'toot.community','social.coop','ruby.social','sigmoid.social'
+];
+
+function randomName() {
+  return names[Math.floor(Math.random()*names.length)];
+}
+function randomInstance() {
+  return instances[Math.floor(Math.random()*instances.length)];
+}
+function randomHandle() {
+  return `@${randomName()}@${randomInstance()}`;
+}
+
+// ─── Embed post via API ───
+async function embedPost(url) {
+  const el = document.getElementById('post-embed');
+  el.innerHTML = '<div class="post-card-loading">Loading post...</div>';
+
+  try {
+    const u = new URL(url);
+    const origin = u.origin;
+    // Extract status ID from the URL (last numeric segment)
+    const pathParts = u.pathname.split('/').filter(Boolean);
+    const statusId = pathParts[pathParts.length - 1];
+
+    // Try direct API first
+    let data = null;
+    try {
+      const resp = await fetch(`${origin}/api/v1/statuses/${statusId}`);
+      if (resp.ok) data = await resp.json();
+    } catch {}
+
+    // Fallback: search via the URL
+    if (!data) {
+      const searchResp = await fetch(`${origin}/api/v2/search?q=${encodeURIComponent(url)}&type=statuses&resolve=true`);
+      if (searchResp.ok) {
+        const searchData = await searchResp.json();
+        if (searchData.statuses && searchData.statuses.length > 0) {
+          data = searchData.statuses[0];
+        }
+      }
+    }
+
+    if (!data) throw new Error('Could not fetch post');
+    renderPostCard(el, data, url);
+  } catch (err) {
+    // Final fallback: show iframe embed
+    let embedUrl = url.replace(/\/+$/, '') + '/embed';
+    el.innerHTML = `<iframe
+      src="${embedUrl}"
+      class="mastodon-embed"
+      style="width:100%;border:none;border-radius:8px;min-height:300px;"
+      allowfullscreen="allowfullscreen"
+      sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-redirect-without-user-activation allow-forms"
+    ></iframe>`;
+  }
+}
+
+function renderPostCard(el, data, url) {
+  const acct = data.account;
+  const date = new Date(data.created_at);
+  const timeStr = date.toLocaleDateString(undefined, { year:'numeric', month:'short', day:'numeric' })
+    + ' · ' + date.toLocaleTimeString(undefined, { hour:'2-digit', minute:'2-digit' });
+
+  let mediaHtml = '';
+  if (data.media_attachments && data.media_attachments.length > 0) {
+    const count = Math.min(data.media_attachments.length, 4);
+    const items = data.media_attachments.slice(0, 4).map(m => {
+      if (m.type === 'video' || m.type === 'gifv') {
+        return `<video src="${m.url}" poster="${m.preview_url || ''}" controls muted loop></video>`;
+      }
+      return `<img src="${m.preview_url || m.url}" alt="${m.description || ''}" loading="lazy">`;
+    }).join('');
+    mediaHtml = `<div class="post-card-media media-${count}">${items}</div>`;
+  }
+
+  // Handle content (it's HTML from the API)
+  let content = data.content || '';
+  // If it's a reblog, show the original
+  if (data.reblog) {
+    content = data.reblog.content || '';
+  }
+
+  el.innerHTML = `
+    <div class="post-card">
+      <div class="post-card-header">
+        <img class="post-card-avatar" src="${acct.avatar}" alt="">
+        <div>
+          <div class="post-card-name">${acct.display_name || acct.username}</div>
+          <div class="post-card-handle">@${acct.acct}</div>
+        </div>
+      </div>
+      <div class="post-card-content">${content}</div>
+      ${mediaHtml}
+      <div class="post-card-time">${timeStr}</div>
+    </div>`;
+}
+
+// ─── Start ───
+function startViewer() {
+  const url = document.getElementById('post-url').value.trim();
+  if (!url) return alert('Please paste a Mastodon post URL');
+
+  document.getElementById('input-screen').style.display = 'none';
+  document.getElementById('viewer').style.display = 'flex';
+  embedPost(url);
+
+  // Also update the browser URL with the query param for sharing
+  const newUrl = new URL(window.location);
+  newUrl.searchParams.set('url', url);
+  history.replaceState(null, '', newUrl);
+
+  initCanvases();
+  running = true;
+  intervalId = setInterval(tick, 1000);
+  animationLoop();
+
+  // Auto-start if loaded with query param
+}
+
+// ─── Auto-start if URL param present ───
+window.addEventListener('DOMContentLoaded', () => {
+  const params = new URLSearchParams(window.location.search);
+  const url = params.get('url') || params.get('post') || params.get('link');
+  if (url) {
+    document.getElementById('post-url').value = url;
+    startViewer();
+  }
+});
+
+// ─── Main tick (every second) ───
+function tick() {
+  elapsed++;
+
+  const t = Math.min(elapsed / DURATION, 1); // 0→1 over 60s, then stays at 1
+  document.getElementById('progress').style.width = (t * 100) + '%';
+
+  // Escalation curve — exponential ramp, caps at 1
+  const intensity = Math.pow(t, 1.8);
+
+  // Fire the finale once at 60s
+  if (elapsed === DURATION + 1) finale();
+
+  updateCounters(intensity);
+  triggerEffects(t, intensity);
+}
+
+// ─── Counter updates ───
+function updateCounters(intensity) {
+  const add = (base, mult) => Math.floor(base + mult * intensity * 200 * (1 + Math.random()));
+
+  likes   += add(1, 3);
+  boosts  += add(0, 2);
+  replies += add(0, 1.2);
+  quotes  += add(0, 0.5);
+  viewers = Math.floor(50 + intensity * 14950 + Math.random() * 500);
+
+  document.getElementById('likes-count').textContent   = formatNum(likes);
+  document.getElementById('boosts-count').textContent   = formatNum(boosts);
+  document.getElementById('replies-count').textContent  = formatNum(replies);
+  document.getElementById('quotes-count').textContent   = formatNum(quotes);
+  document.getElementById('viewer-count').textContent   = formatNum(viewers);
+}
+
+function formatNum(n) {
+  if (n >= 1_000_000) return (n/1_000_000).toFixed(1) + 'M';
+  if (n >= 1_000) return (n/1_000).toFixed(1) + 'K';
+  return n.toString();
+}
+
+// ─── Effect triggers timeline ───
+function triggerEffects(t, intensity) {
+  const sec = elapsed;
+
+  // 1. Toast notifications – start immediately, increase frequency
+  if (Math.random() < 0.3 + intensity * 0.7) spawnToast(intensity);
+
+  // 2. Floating emoji – always, more as time goes
+  if (Math.random() < 0.2 + intensity * 0.8) spawnEmoji(intensity);
+
+  // 3. (5s) Show viewers bar
+  if (sec === 5) {
+    document.getElementById('viewers-bar').style.opacity = '1';
+  }
+
+  // 4. (7s) Show hype meter
+  if (sec === 7) {
+    document.getElementById('hype-meter').style.opacity = '1';
+  }
+  if (sec >= 7) {
+    document.getElementById('hype-fill').style.height = (intensity * 100) + '%';
+  }
+
+  // 5. (8s) Show notification badge
+  if (sec === 8) {
+    document.getElementById('notif-badge').style.opacity = '1';
+  }
+  if (sec >= 8) {
+    notifCount += Math.floor(1 + intensity * 20);
+    document.getElementById('notif-badge').textContent = notifCount > 999 ? '999+' : notifCount;
+    document.getElementById('notif-badge').style.transform = 'scale(1.3)';
+    setTimeout(() => document.getElementById('notif-badge').style.transform = 'scale(1)', 200);
+  }
+
+  // 6. (10s) Stat values start growing in size
+  if (sec >= 10) {
+    const size = 2 + intensity * 2;
+    document.querySelectorAll('.stat-value').forEach(el => el.style.fontSize = size + 'rem');
+  }
+
+  // 7. (12s) Post container glow
+  if (sec >= 12) {
+    const container = document.getElementById('post-container');
+    container.style.boxShadow = `0 0 ${20+intensity*60}px rgba(99,100,255,${0.3+intensity*0.5})`;
+  }
+
+  // 8. (14s) Sound visualization bars appear
+  if (sec === 14) {
+    const viz = document.getElementById('sound-viz');
+    viz.style.opacity = '1';
+    for (let i = 0; i < 12; i++) {
+      const bar = document.createElement('div');
+      bar.className = 'viz-bar';
+      bar.style.setProperty('--h', (15 + Math.random() * 45) + 'px');
+      bar.style.animationDelay = (Math.random() * 0.4) + 's';
+      viz.appendChild(bar);
+    }
+  }
+
+  // 9. (15s) Achievement: "Going Places"
+  if (sec === 15) showAchievement('🚀 Going Places!', 'Your post has 500+ engagements');
+
+  // 10. (18s) Combo counter appears
+  if (sec === 18) {
+    document.getElementById('combo').style.opacity = '1';
+  }
+  if (sec >= 18) {
+    comboCount += Math.floor(1 + intensity * 15);
+    const combo = document.getElementById('combo');
+    combo.textContent = comboCount + 'x COMBO';
+    combo.style.fontSize = (3 + intensity * 3) + 'rem';
+  }
+
+  // 11. (20s) Screen shake starts (mild)
+  if (sec >= 20 && sec < 40) {
+    document.body.style.animation = 'shake 0.5s';
+    setTimeout(() => document.body.style.animation = '', 500);
+  }
+
+  // 12. (22s) Badge: Featured on Explore
+  if (sec === 22) addBadge('⭐ Featured on Explore', '#6364ff', '#fff');
+
+  // 13. (24s) Trending banner
+  if (sec === 24) document.getElementById('trending-banner').classList.add('show');
+
+  // 14. (26s) Speed lines appear
+  if (sec === 26) document.getElementById('speed-lines').style.opacity = '0.5';
+
+  // 15. (28s) Background starts changing
+  if (sec >= 28) {
+    const hue = ((sec - 28) * 8) % 360;
+    document.body.style.background = `hsl(${hue}, 20%, ${12 - intensity * 4}%)`;
+  }
+
+  // 16. (30s) Achievement: "Viral Sensation"
+  if (sec === 30) showAchievement('🔥 Viral Sensation!', '10K+ engagements – you\'re on fire!');
+
+  // 17. (32s) Rainbow border on post
+  if (sec >= 32) {
+    document.getElementById('post-container').style.animation = 'rainbowBorder 2s linear infinite';
+  }
+
+  // 18. (34s) Breaking news ticker
+  if (sec === 34) {
+    document.getElementById('ticker-text').textContent =
+      '🚨 BREAKING: This post is achieving unprecedented engagement levels • ' +
+      'Servers struggling to keep up • "We\'ve never seen anything like this" says admin • ' +
+      'Multiple instances reporting increased federation traffic • ' +
+      'Post now trending in 47 countries • Scientists baffled •';
+    document.getElementById('ticker').classList.add('show');
+  }
+
+  // 19. (36s) Camera flash
+  if (sec === 36) cameraFlash();
+
+  // 20. (38s) Badge: Top 1% of all time
+  if (sec === 38) addBadge('🏆 Top 1% All Time', '#ffd43b', '#000');
+
+  // 21. (40s) Intense screen shake
+  if (sec >= 40) {
+    document.body.style.animation = 'intenseShake 0.3s infinite';
+  }
+
+  // 22. (42s) Stats glow/pulse
+  if (sec >= 42) {
+    document.querySelectorAll('.stat-value').forEach(el => {
+      el.style.animation = 'glowPulse 0.5s infinite';
+    });
+  }
+
+  // 23. (43s) Confetti burst
+  if (sec === 43) burstConfetti();
+
+  // 24. (44s) VIRAL stamp
+  if (sec === 44) {
+    const stamp = document.getElementById('viral-stamp');
+    stamp.style.opacity = '1';
+    stamp.style.transform = 'translate(-50%, -50%) scale(1) rotate(-15deg)';
+    setTimeout(() => { stamp.style.opacity = '0'; stamp.style.transform = 'translate(-50%, -50%) scale(2) rotate(-15deg)'; }, 1500);
+  }
+
+  // 25. (46s) Achievement: "LEGENDARY"
+  if (sec === 46) showAchievement('👑 LEGENDARY STATUS', 'You have broken the internet');
+
+  // 26. (48s) Crown appears on post
+  if (sec === 48) {
+    document.getElementById('crown').style.transform = 'translateX(-50%) scale(1)';
+  }
+
+  // 27. (50s) Fire particles intensify
+  if (sec >= 50) {
+    spawnFireParticles(intensity);
+  }
+
+  // 28. (52s) Fireworks
+  if (sec >= 52) launchFirework();
+
+  // 29. (54s) More confetti
+  if (sec === 54) burstConfetti();
+
+  // 30. (55s) Badge: History Made
+  if (sec === 55) addBadge('📜 History Made', '#e599f7', '#000');
+
+  // 31. (56s) Speed lines full intensity
+  if (sec >= 56) document.getElementById('speed-lines').style.opacity = '1';
+
+  // 32. (58s) Camera flash barrage
+  if (sec >= 58) cameraFlash();
+
+  // 33. (59s) Multiple emoji floods
+  if (sec >= 59) {
+    for (let i = 0; i < 10; i++) spawnEmoji(1);
+  }
+}
+
+// ─── Finale at 60s (one-time burst, then keeps going at max intensity) ───
+function finale() {
+  const overlay = document.getElementById('ascension-overlay');
+  overlay.style.background = 'radial-gradient(circle, rgba(255,212,59,.6) 0%, rgba(255,107,107,.3) 100%)';
+
+  burstConfetti();
+  for (let i = 0; i < 5; i++) setTimeout(() => launchFirework(), i * 300);
+  for (let i = 0; i < 30; i++) spawnEmoji(1);
+  cameraFlash();
+
+  setTimeout(() => {
+    showAchievement('🌟 ASCENDED 🌟', 'This post has transcended social media');
+  }, 1000);
+}
+
+// ─── Toast notifications ───
+function spawnToast(intensity) {
+  const container = document.getElementById('toast-container');
+  if (container.children.length > 8) container.firstChild?.remove();
+
+  const actions = ['❤️ liked', '🔁 boosted', '💬 replied to', '⭐ bookmarked', '📝 quoted'];
+  const weights = [0.35, 0.25, 0.2, 0.1, 0.1];
+  let r = Math.random(), action = actions[0];
+  for (let i = 0, sum = 0; i < weights.length; i++) {
+    sum += weights[i];
+    if (r < sum) { action = actions[i]; break; }
+  }
+
+  const toast = document.createElement('div');
+  toast.className = 'toast';
+  toast.textContent = `${randomHandle()} ${action} your post`;
+  container.appendChild(toast);
+  setTimeout(() => toast.remove(), 3500);
+}
+
+// ─── Floating emoji ───
+function spawnEmoji(intensity) {
+  const emojis = ['❤️','🔥','💯','🙌','👏','🎉','✨','💎','🚀','⭐','😍','🤯','💥','👀','🏆','💪','🎯','⚡'];
+  const el = document.createElement('div');
+  el.className = 'floating-emoji';
+  el.textContent = emojis[Math.floor(Math.random() * emojis.length)];
+  el.style.left = (Math.random() * 90 + 5) + 'vw';
+  el.style.bottom = '-40px';
+  el.style.setProperty('--dur', (2 + Math.random() * 2) + 's');
+  el.style.setProperty('--rot', (Math.random() * 60 - 30) + 'deg');
+  el.style.fontSize = (1.5 + Math.random() * intensity * 2) + 'rem';
+  document.body.appendChild(el);
+  setTimeout(() => el.remove(), 4500);
+}
+
+// ─── Achievement ───
+function showAchievement(title, desc) {
+  if (achievementsShown.has(title)) return;
+  achievementsShown.add(title);
+  const el = document.getElementById('achievement');
+  document.getElementById('ach-title').textContent = title;
+  document.getElementById('ach-desc').textContent = desc;
+  el.classList.add('show');
+  cameraFlash();
+  setTimeout(() => el.classList.remove('show'), 2500);
+}
+
+// ─── Badge ───
+function addBadge(text, bg, color) {
+  const el = document.createElement('div');
+  el.className = 'badge';
+  el.style.background = bg;
+  el.style.color = color;
+  el.textContent = text;
+  document.getElementById('badges').appendChild(el);
+}
+
+// ─── Camera flash ───
+function cameraFlash() {
+  const fl = document.getElementById('flash');
+  fl.style.opacity = '0.8';
+  setTimeout(() => fl.style.opacity = '0', 100);
+}
+
+// ─── Confetti ───
+let confettiCtx, confettiW, confettiH;
+const confettiPieces = [];
+
+function initCanvases() {
+  const cc = document.getElementById('confetti-canvas');
+  confettiW = cc.width = window.innerWidth;
+  confettiH = cc.height = window.innerHeight;
+  confettiCtx = cc.getContext('2d');
+
+  const pc = document.getElementById('particle-canvas');
+  pc.width = window.innerWidth;
+  pc.height = window.innerHeight;
+  particleCtx = pc.getContext('2d');
+
+  const fc = document.getElementById('fireworks-canvas');
+  fc.width = window.innerWidth;
+  fc.height = window.innerHeight;
+  fireworksCtx = fc.getContext('2d');
+}
+
+function burstConfetti() {
+  const colors = ['#ff6b6b','#ffd43b','#51cf66','#339af0','#6364ff','#e599f7','#ff922b'];
+  for (let i = 0; i < 150; i++) {
+    confettiPieces.push({
+      x: confettiW / 2 + (Math.random() - 0.5) * 200,
+      y: confettiH / 2,
+      vx: (Math.random() - 0.5) * 20,
+      vy: -Math.random() * 20 - 5,
+      w: 6 + Math.random() * 6,
+      h: 4 + Math.random() * 4,
+      color: colors[Math.floor(Math.random() * colors.length)],
+      rot: Math.random() * 360,
+      rotV: (Math.random() - 0.5) * 15,
+      life: 1
+    });
+  }
+}
+
+// ─── Particles (fire) ───
+let particleCtx;
+const particles = [];
+
+function spawnFireParticles(intensity) {
+  const count = Math.floor(5 + intensity * 20);
+  for (let i = 0; i < count; i++) {
+    particles.push({
+      x: Math.random() * window.innerWidth,
+      y: window.innerHeight + 10,
+      vx: (Math.random() - 0.5) * 3,
+      vy: -Math.random() * 4 - 2,
+      size: 2 + Math.random() * 4,
+      color: Math.random() > 0.5 ? '#ff6b6b' : '#ffd43b',
+      life: 1
+    });
+  }
+}
+
+// ─── Fireworks ───
+let fireworksCtx;
+const fwParticles = [];
+
+function launchFirework() {
+  const cx = Math.random() * window.innerWidth;
+  const cy = 100 + Math.random() * (window.innerHeight * 0.4);
+  const colors = ['#ff6b6b','#ffd43b','#51cf66','#339af0','#6364ff','#e599f7'];
+  const color = colors[Math.floor(Math.random() * colors.length)];
+  for (let i = 0; i < 60; i++) {
+    const angle = (Math.PI * 2 / 60) * i;
+    const speed = 2 + Math.random() * 4;
+    fwParticles.push({
+      x: cx, y: cy,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed,
+      size: 2 + Math.random() * 2,
+      color,
+      life: 1
+    });
+  }
+  cameraFlash();
+}
+
+// ─── Animation loop ───
+function animationLoop() {
+  // Confetti
+  confettiCtx.clearRect(0, 0, confettiW, confettiH);
+  for (let i = confettiPieces.length - 1; i >= 0; i--) {
+    const p = confettiPieces[i];
+    p.x += p.vx;
+    p.y += p.vy;
+    p.vy += 0.5;
+    p.rot += p.rotV;
+    p.life -= 0.008;
+    if (p.life <= 0) { confettiPieces.splice(i, 1); continue; }
+    confettiCtx.save();
+    confettiCtx.translate(p.x, p.y);
+    confettiCtx.rotate(p.rot * Math.PI / 180);
+    confettiCtx.globalAlpha = p.life;
+    confettiCtx.fillStyle = p.color;
+    confettiCtx.fillRect(-p.w/2, -p.h/2, p.w, p.h);
+    confettiCtx.restore();
+  }
+
+  // Fire particles
+  particleCtx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const p = particles[i];
+    p.x += p.vx;
+    p.y += p.vy;
+    p.life -= 0.015;
+    if (p.life <= 0) { particles.splice(i, 1); continue; }
+    particleCtx.globalAlpha = p.life;
+    particleCtx.fillStyle = p.color;
+    particleCtx.beginPath();
+    particleCtx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+    particleCtx.fill();
+  }
+
+  // Fireworks
+  fireworksCtx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+  for (let i = fwParticles.length - 1; i >= 0; i--) {
+    const p = fwParticles[i];
+    p.x += p.vx;
+    p.y += p.vy;
+    p.vy += 0.05;
+    p.vx *= 0.98;
+    p.vy *= 0.98;
+    p.life -= 0.018;
+    if (p.life <= 0) { fwParticles.splice(i, 1); continue; }
+    fireworksCtx.globalAlpha = p.life;
+    fireworksCtx.fillStyle = p.color;
+    fireworksCtx.beginPath();
+    fireworksCtx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+    fireworksCtx.fill();
+  }
+
+  requestAnimationFrame(animationLoop);
+}
+</script>
+</body>
+</html>
